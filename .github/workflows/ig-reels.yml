@@ -1,0 +1,114 @@
+name: 📸 Instagram Reel Downloader
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Instagram Reel/Post URL'
+        required: true
+        type: string
+      type:
+        description: 'Download type'
+        required: false
+        type: choice
+        options:
+          - 'Single Reel/Post'
+          - 'Profile Reels (Public Only)'
+        default: 'Single Reel/Post'
+      count:
+        description: 'Number of reels (for profile)'
+        required: false
+        type: string
+        default: '5'
+      folder:
+        description: 'Save to folder'
+        required: false
+        type: string
+        default: 'instagram'
+
+jobs:
+  instagram:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: 📦 Install Instagram Tools
+        run: |
+          pip install -U yt-dlp
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          echo "✅ Tools installed"
+      
+      - name: 📸 Download Reel
+        run: |
+          mkdir -p ${{ github.event.inputs.folder }}
+          
+          URL="${{ github.event.inputs.url }}"
+          TYPE="${{ github.event.inputs.type }}"
+          COUNT="${{ github.event.inputs.count }}"
+          FOLDER="${{ github.event.inputs.folder }}"
+          
+          cd "$FOLDER"
+          
+          if [ "$TYPE" = "Single Reel/Post" ]; then
+            echo "📸 Downloading single reel/post..."
+            
+            yt-dlp \
+              --no-warnings \
+              -o "%(uploader)s - %(title)s.%(ext)s" \
+              --format "bestvideo+bestaudio/best" \
+              --merge-output-format mp4 \
+              --write-thumbnail \
+              --embed-metadata \
+              --add-metadata \
+              "$URL"
+          
+          else
+            echo "📸 Downloading up to $COUNT reels from profile..."
+            
+            yt-dlp \
+              --no-warnings \
+              -o "%(uploader)s - %(title)s.%(ext)s" \
+              --format "bestvideo+bestaudio/best" \
+              --merge-output-format mp4 \
+              --write-thumbnail \
+              --max-downloads "$COUNT" \
+              "$URL"
+          fi
+          
+          cd ..
+          
+          echo ""
+          echo "✅ Downloads complete!"
+          echo "📁 Files:"
+          ls -lh "$FOLDER/"
+      
+      - name: 📝 Create Info File
+        run: |
+          FOLDER="${{ github.event.inputs.folder }}"
+          
+          cat > "$FOLDER/INFO.md" << EOF
+          # 📸 Instagram Downloads
+          
+          **Source:** ${{ github.event.inputs.url }}
+          **Type:** ${{ github.event.inputs.type }}
+          **Date:** $(date -u)
+          
+          ## Files Downloaded:
+          
+          EOF
+          
+          ls "$FOLDER" | grep -v "INFO.md" | while read file; do
+            echo "- 📸 $file" >> "$FOLDER/INFO.md"
+          done
+          
+          echo "📝 Info file created"
+      
+      - name: 💾 Save to Repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add ${{ github.event.inputs.folder }}/
+          git commit -m "📸 Downloaded Instagram reel" && git push || echo "No changes"
